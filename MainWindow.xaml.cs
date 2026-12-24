@@ -35,10 +35,8 @@ public partial class MainWindow : Window
     }
     static readonly string Settings = Path.Combine(Home,"folder.txt");
     static readonly string[] Names = ["锁屏","桌面"];
-    static readonly string[] Days = ["今天","昨天","前天"];
-    readonly Photo?[] photos = new Photo?[2];
     readonly string[] errors = new string[2];
-    int day, selected;
+    int day;
     DateTime today = DateTime.Today;
     string Key(int i) => $"{today.AddDays(-day):yyyy-MM-dd}-{Names[i]}";
 
@@ -54,6 +52,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Width=Math.Max(MinWidth,Math.Min(Width,SystemParameters.WorkArea.Width-24));
+        MaxHeight=Math.Max(MinHeight,Math.Min(810,SystemParameters.WorkArea.Height-24));
         Folder.Text = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
         try { if (File.Exists(Settings)) Folder.Text = File.ReadAllText(Settings); }
         catch (Exception) { /* Keep the default if preferences are unavailable. */ }
@@ -112,36 +112,26 @@ public partial class MainWindow : Window
 
     void LoadDay()
     {
+        Gallery.Children.Clear();
+        Scroller.ScrollToTop();
         today = DateTime.Today;
         DateLabel.Text = today.AddDays(-day).ToString("yyyy-MM-dd");
         for (int i=0;i<2;i++)
         {
-            var path = Path.Combine(Home,Key(i)+".wall");
-            errors[i] = "";
-            photos[i] = null;
-            try
-            {
-                if (day==0)
-                {
-                    photos[i] = Current(i);
-                    Archive(path,photos[i]!.Data);
-                }
-                else if (File.Exists(path)) photos[i] = Decode(File.ReadAllBytes(path));
-            }
-            catch (Exception ex) { errors[i] = Names[i]+(photos[i]==null?"读取失败":"历史记录写入失败")+"："+ex.Message; }
-            (i==0?LockImage:DeskImage).Source = photos[i]?.Preview;
-            (i==0?LockSize:DeskSize).Text = photos[i]?.Size ?? "";
-            (i==0?LockHint:DeskHint).Text = photos[i]!=null ? "" : errors[i]==""?"当天暂无记录":"无法读取"+Names[i]+"壁纸";
-            (i==0?Lock:Desk).IsEnabled = photos[i]!=null;
+            errors[i]="";
+            try { ReadHistory(i); }
+            catch (Exception ex) { errors[i]=Names[i]+"历史记录处理失败："+ex.Message; }
+            ShowPhoto(i);
         }
-        if (photos[selected]==null && photos[1-selected]!=null) selected=1-selected;
         UpdateSelection();
         try
         {
-            foreach(var file in Directory.EnumerateFiles(Home,"????-??-??-??.wall"))
+            foreach(var file in Directory.EnumerateFiles(Home,"????-??-??-??.wall")
+                .Concat(Directory.EnumerateFiles(Home,"????-??-??-??-?????????????.wall")))
             {
                 var name = Path.GetFileNameWithoutExtension(file);
-                if (name.Length == 13 && Names.Contains(name[11..]) && DateTime.TryParseExact(name[..10],
+                if ((name.Length==13 || (name.Length==27 && name[13]=='-' && name[14..].All(char.IsAsciiDigit)))
+                    && Names.Contains(name[11..13]) && DateTime.TryParseExact(name[..10],
                     "yyyy-MM-dd",null,System.Globalization.DateTimeStyles.None,out var date) && date < today.AddDays(-2))
                     File.Delete(file);
             }
@@ -149,17 +139,56 @@ public partial class MainWindow : Window
         catch (Exception) { Status.Text += "  旧缓存清理失败"; }
     }
 
+    record Tile(int Slot, int Number, Photo Photo, string Detail)
+    {
+        public string Kind => Names[Slot];
+        public string Caption => Kind+" · "+Detail;
+        public BitmapImage Preview => Photo.Preview;
+        public string Size => Photo.Size;
+    }
+
+    CheckBox Card(Tile tile)
+    {
+        var box=new CheckBox { DataContext=tile, ToolTip=tile.Caption };
+        System.Windows.Automation.AutomationProperties.SetName(box,tile.Caption);
+        box.Checked+=SelectionChanged;
+        box.Unchecked+=SelectionChanged;
+        return box;
+    }
+
+    void ShowPhoto(int i)
+    {
+        var list=history[i];
+        for (int j=0;j<list.Count;j++)
+        {
+            var entry=list[j];
+            var label=entry.Label+(entry.Rendered?" · 缓存图":"");
+            Gallery.Children.Add(Card(new Tile(i,j+1,entry.Photo,label)));
+        }
+    }
+
+    Tile[] Chosen() => Gallery.Children.OfType<CheckBox>().Where(b=>b.IsChecked==true)
+        .Select(b=>(Tile)b.DataContext).ToArray();
+
+    void SelectionChanged(object sender,RoutedEventArgs e) => UpdateSelection();
+
     void UpdateSelection()
     {
-        Lock.IsChecked = selected==0 && photos[0]!=null;
-        Desk.IsChecked = selected==1 && photos[1]!=null;
-        SaveButton.IsEnabled = photos[selected]!=null;
-        SaveButton.Content = SaveButton.IsEnabled ? $"保存{Days[day]}{Names[selected]}原图" : "保存原图";
-        Status.Text = errors.FirstOrDefault(x=>x!="") ?? (SaveButton.IsEnabled ?
-            "点击图片选择，按原始分辨率保存" : "当天没有记录。打开程序或刷新时会记录当天壁纸。");
+        int count=Chosen().Length;
+        SaveButton.IsEnabled=count>0;
+        SaveButton.Content=count==0 ? "保存所选" : $"保存所选（{count}）";
+        Status.Text=errors.FirstOrDefault(x=>!string.IsNullOrEmpty(x)) ??
+            (            Gallery.Children.Count==0 ? "当天暂无记录" :
+            $"共 {Gallery.Children.Count} 张，已选 {count} 张。点击图片可多选或取消选择。");
     }
-    void Day(object sender,RoutedEventArgs e) { day=int.Parse((string)((RadioButton)sender).Tag); LoadDay(); }
-    void Pick(object sender,RoutedEventArgs e) { selected=sender==Lock?0:1; UpdateSelection(); }
+
+    void Day(object sender,RoutedEventArgs e)
+    {
+        var next=int.Parse((string)((RadioButton)sender).Tag);
+        if (next==day) return;
+        day=next;
+        LoadDay();
+    }
     void Refresh(object sender,RoutedEventArgs e) => LoadDay();
     void Browse(object sender,RoutedEventArgs e)
     {
@@ -167,14 +196,16 @@ public partial class MainWindow : Window
         if (Directory.Exists(Folder.Text)) dialog.InitialDirectory=Folder.Text;
         if (dialog.ShowDialog(this)==true) Folder.Text=dialog.FolderName;
     }
-    string Export(string folder)
+    string Export(string folder,Tile tile)
     {
-        var photo = photos[selected]!;
+        var photo = tile.Photo;
         if (!Path.IsPathFullyQualified(folder)) throw new IOException("请输入完整的保存路径");
         Directory.CreateDirectory(folder);
         for (int n=0;;n++)
         {
-            var path=Path.Combine(folder,Key(selected)+(n==0?"":$" ({n})")+photo.Extension);
+            var name=Key(tile.Slot);
+            if (history[tile.Slot].Count>1) name+=$"-{tile.Number:D2}";
+            var path=Path.Combine(folder,name+(n==0?"":$" ({n})")+photo.Extension);
             FileStream dest;
             try { dest = File.Open(path,FileMode.CreateNew,FileAccess.Write); }
             catch (IOException) when (File.Exists(path)) { continue; }
@@ -184,48 +215,48 @@ public partial class MainWindow : Window
     }
     void Save(object sender,RoutedEventArgs e)
     {
-        try
+        var chosen=Chosen();
+        if (chosen.Length==0) return;
+        var folder=Folder.Text.Trim();
+        int saved=0;
+        string? error=null;
+        foreach (var tile in chosen)
         {
-            var folder=Folder.Text.Trim();
-            Status.Text="已保存至 "+Export(folder);
-            try { File.WriteAllText(Settings,folder); }
-            catch (Exception) { Status.Text+="（目录偏好未保存）"; }
+            try { Export(folder,tile); saved++; }
+            catch (Exception ex) { error=ex.Message; }
         }
-        catch (Exception ex) { Status.Text="保存失败："+ex.Message; }
+        Status.Text=error==null ? $"已保存 {saved} 张至 {folder}" :
+            $"已保存 {saved} 张，{chosen.Length-saved} 张失败：{error}";
+        if (saved==0 || sender!=SaveButton) return;
+        try { File.WriteAllText(Settings,folder); }
+        catch (Exception) { Status.Text+="（目录偏好未保存）"; }
     }
+
     int Check()
     {
-        for (day=2;day>=0;day--)
-        {
-            LoadDay();
-            if (SaveButton.IsEnabled != photos.Any(p=>p!=null)) return 8;
-        }
-        day=0;
         Opacity=0;
         ShowActivated=false;
         ShowInTaskbar=false;
         Show();
         UpdateLayout();
-        if (LockImage.ActualWidth<200) return 16;
-        if (DeskImage.ActualWidth<200) return 17;
-        if (SaveButton.ActualWidth<100) return 18;
+        if (Gallery.Children.Count<2) return 16;
+        var sample=((CheckBox)Gallery.Children[0]).DataContext;
+        foreach (var (width,count,columns) in new[]{(1164,2,2),(1164,3,3),(1450,4,3),(900,3,2),(680,2,1)})
+        {
+            Gallery.Children.Clear();
+            for (int i=0;i<count;i++) Gallery.Children.Add(new CheckBox { DataContext=sample });
+            Width=width;
+            UpdateLayout();
+            var cards=Gallery.Children.OfType<CheckBox>().ToArray();
+            if (cards.Any(b=>b.ActualWidth!=340 || b.ActualHeight!=246)) return 17;
+            var first=cards[0].TranslatePoint(new Point(),Scroller);
+            var last=cards[columns-1].TranslatePoint(new Point(340,0),Scroller);
+            Console.WriteLine($"width={width} count={count} columns={columns} left={first.X} right={Scroller.ViewportWidth-last.X}");
+            if (Math.Abs(first.X+last.X-Scroller.ViewportWidth)>2) return 18;
+            for (int j=0;j<count;j++)
+                if (Math.Abs(cards[j].TranslatePoint(new Point(),Scroller).Y-first.Y-j/columns*262)>1) return 19;
+        }
         Hide();
-        var folder=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());
-        int result=0;
-        for (selected=0;selected<2;selected++)
-        {
-            if (photos[selected] is not Photo photo) { result |= 1<<selected; continue; }
-            for(int n=0;n<2;n++)
-            {
-                var file=Export(folder);
-                if (!File.ReadAllBytes(file).SequenceEqual(photo.Data)) result |= 4;
-            }
-        }
-        if (Directory.Exists(folder))
-        {
-            foreach(var file in Directory.GetFiles(folder)) File.Delete(file);
-            Directory.Delete(folder);
-        }
-        return result;
+        return CheckHistory();
     }
 }

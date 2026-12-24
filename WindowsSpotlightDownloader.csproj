@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Spotlight.ico</ApplicationIcon>
     <RootNamespace>WindowsSpotlightDownloader</RootNamespace>
     <Product>Windows Spotlight Downloader</Product>
     <AssemblyTitle>Windows聚焦壁纸下载</AssemblyTitle>
@@ -16,4 +17,7 @@
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Spotlight.ico" />
+  </ItemGroup>
 </Project>
