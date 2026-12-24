@@ -7,11 +7,32 @@ using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Windows.System.UserProfile;
 
-namespace Saver;
+namespace WindowsSpotlightDownloader;
 
 public partial class MainWindow : Window
 {
-    static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsWallpaperSaver");
+    static readonly string Home = GetDataFolder();
+
+    static string GetDataFolder()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var folder = Path.Combine(local, "WindowsSpotlightDownloader");
+        var legacy = Path.Combine(local, "WindowsWallpaperSaver");
+        if (!Directory.Exists(folder) && Directory.Exists(legacy))
+        {
+            try
+            {
+                Directory.CreateDirectory(folder);
+                foreach (var file in Directory.EnumerateFiles(legacy))
+                {
+                    if (Path.GetFileName(file) == "folder.txt" || Path.GetExtension(file) is ".wall" or ".candidate")
+                        File.Copy(file, Path.Combine(folder, Path.GetFileName(file)), false);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return legacy; }
+        }
+        return folder;
+    }
     static readonly string Settings = Path.Combine(Home,"folder.txt");
     static readonly string[] Names = ["锁屏","桌面"];
     static readonly string[] Days = ["今天","昨天","前天"];

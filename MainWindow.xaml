@@ -1,5 +1,5 @@
-<Window x:Class="Saver.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="壁纸保存器" Width="940" Height="500" MinWidth="700" MinHeight="430" Background="#F3F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#182639" WindowStartupLocation="CenterScreen">
+<Window x:Class="WindowsSpotlightDownloader.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Windows聚焦壁纸下载" Width="940" Height="500" MinWidth="700" MinHeight="430" Background="#F3F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#182639" WindowStartupLocation="CenterScreen">
  <Window.Resources>
   <Style TargetType="Button">
    <Setter Property="Padding" Value="18,9"/><Setter Property="Background" Value="White"/><Setter Property="Cursor" Value="Hand"/>
